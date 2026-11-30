@@ -57,6 +57,9 @@
               @click.stop="toggleMenu"
               class="p-1 border border-black dark:border-white group-hover:border-white dark:group-hover:border-black rounded-none transition-colors"
               title="更多操作"
+              aria-label="更多操作"
+              aria-haspopup="menu"
+              :aria-expanded="isMenuOpen"
             >
               <MoreVertical class="w-3.5 h-3.5" />
             </button>
@@ -65,6 +68,7 @@
             <div
               v-if="isMenuOpen"
               @click.stop
+              role="menu"
               class="absolute right-0 mt-1 w-36 py-1 bg-white dark:bg-black text-black dark:text-white border-2 border-black dark:border-white rounded-none z-30"
             >
               <button

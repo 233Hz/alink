@@ -87,40 +87,43 @@
       @open-change-password="isChangePasswordModalOpen = true"
     />
 
-    <!-- Modals -->
+    <!-- Modals：全部按需懒加载，避免首屏把 6 个弹窗一起打进主包 -->
     <WebsiteModal
+      v-if="isWebsiteModalOpen"
       :is-open="isWebsiteModalOpen"
       :website-to-edit="websiteToEdit"
       :default-category-id="defaultWebsiteCategoryId"
       @close="isWebsiteModalOpen = false"
-      @saved="handleWebsiteSaved"
     />
 
     <CategoryModal
+      v-if="isCategoryModalOpen"
       :is-open="isCategoryModalOpen"
       :category-to-edit="categoryToEdit"
       @close="isCategoryModalOpen = false"
-      @saved="handleCategorySaved"
     />
 
     <DeleteCategoryDialog
+      v-if="isDeleteCategoryOpen && categoryToDelete"
       :is-open="isDeleteCategoryOpen"
       :category="categoryToDelete"
       @close="isDeleteCategoryOpen = false"
-      @deleted="handleCategoryDeleted"
     />
 
     <ReorderModal
+      v-if="isReorderModalOpen"
       :is-open="isReorderModalOpen"
       @close="isReorderModalOpen = false"
     />
 
     <AuthModal
+      v-if="isAuthModalOpen"
       :is-open="isAuthModalOpen"
       @close="isAuthModalOpen = false"
     />
 
     <ChangePasswordModal
+      v-if="isChangePasswordModalOpen"
       :is-open="isChangePasswordModalOpen"
       @close="isChangePasswordModalOpen = false"
     />
@@ -128,7 +131,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, onMounted, defineAsyncComponent } from 'vue';
 import { Loader2 } from '@lucide/vue';
 import { useNavStore } from './stores/nav';
 import { useThemeStore } from './stores/theme';
@@ -140,12 +143,18 @@ import Sidebar from './components/layout/Sidebar.vue';
 import MobileDrawer from './components/layout/MobileDrawer.vue';
 import MobileCategoryNav from './components/layout/MobileCategoryNav.vue';
 import WebsiteGrid from './components/websites/WebsiteGrid.vue';
-import WebsiteModal from './components/websites/WebsiteModal.vue';
-import CategoryModal from './components/categories/CategoryModal.vue';
-import DeleteCategoryDialog from './components/categories/DeleteCategoryDialog.vue';
-import ReorderModal from './components/categories/ReorderModal.vue';
-import AuthModal from './components/auth/AuthModal.vue';
-import ChangePasswordModal from './components/auth/ChangePasswordModal.vue';
+
+// 弹窗只在用户真的打开时才需要，懒加载可显著减小首屏包体
+const WebsiteModal = defineAsyncComponent(() => import('./components/websites/WebsiteModal.vue'));
+const CategoryModal = defineAsyncComponent(() => import('./components/categories/CategoryModal.vue'));
+const DeleteCategoryDialog = defineAsyncComponent(
+  () => import('./components/categories/DeleteCategoryDialog.vue')
+);
+const ReorderModal = defineAsyncComponent(() => import('./components/categories/ReorderModal.vue'));
+const AuthModal = defineAsyncComponent(() => import('./components/auth/AuthModal.vue'));
+const ChangePasswordModal = defineAsyncComponent(
+  () => import('./components/auth/ChangePasswordModal.vue')
+);
 
 const navStore = useNavStore();
 const themeStore = useThemeStore();
@@ -199,8 +208,6 @@ async function openDeleteWebsiteModal(site: Website) {
   }
 }
 
-function handleWebsiteSaved() {}
-
 function openAddCategoryModal() {
   if (!checkAuth()) return;
   categoryToEdit.value = null;
@@ -218,9 +225,6 @@ function openDeleteCategoryDialog(cat: Category) {
   categoryToDelete.value = cat;
   isDeleteCategoryOpen.value = true;
 }
-
-function handleCategorySaved() {}
-function handleCategoryDeleted() {}
 
 onMounted(async () => {
   themeStore.initTheme();

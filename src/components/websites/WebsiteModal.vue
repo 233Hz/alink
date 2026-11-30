@@ -5,6 +5,11 @@
     @click.self="close"
   >
     <div
+      ref="dialogRef"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="isEditing ? '编辑网址' : '添加新网址'"
+      tabindex="-1"
       class="w-full max-w-lg max-h-[88vh] sm:max-h-[90vh] flex flex-col bg-white dark:bg-black text-black dark:text-white border-2 border-black dark:border-white rounded-none overflow-hidden"
     >
       <!-- Header -->
@@ -32,6 +37,7 @@
               v-model="form.url"
               type="text"
               required
+              data-autofocus
               placeholder="https://example.com"
               @blur="handleUrlBlur"
               class="flex-1 min-w-0 border-0 border-b-2 border-black dark:border-white bg-transparent text-black dark:text-white rounded-none focus:outline-none focus:border-[#ff3366] dark:focus:border-[#ff3366] py-1.5 sm:py-2 text-sm transition-colors duration-200 placeholder:text-gray-400"
@@ -185,6 +191,7 @@ import {
   getRandomGeneratedIconDataUrl,
 } from '../../utils';
 import WebsiteIcon from '../common/WebsiteIcon.vue';
+import { useModalA11y } from '../../composables/useModalA11y';
 
 const props = defineProps<{
   isOpen: boolean;
@@ -196,6 +203,9 @@ const emit = defineEmits<{
   (e: 'close'): void;
   (e: 'saved'): void;
 }>();
+
+const dialogRef = ref<HTMLElement | null>(null);
+useModalA11y({ isOpen: () => props.isOpen, containerRef: dialogRef, onClose: close });
 
 const navStore = useNavStore();
 const submitting = ref(false);
@@ -234,7 +244,9 @@ watch(
         form.order_index = navStore.filteredWebsites.length;
       }
     }
-  }
+  },
+  // 弹窗现在是 v-if 挂载的，挂载时 isOpen 已是 true，必须立即执行一次初始化
+  { immediate: true }
 );
 
 async function handleUrlBlur() {
@@ -303,8 +315,8 @@ async function handleSubmit() {
 
     emit('saved');
     close();
-  } catch (err: any) {
-    errorMsg.value = err.message || '操作失败，请重试';
+  } catch (err) {
+    errorMsg.value = err instanceof Error ? err.message : '操作失败，请重试';
   } finally {
     submitting.value = false;
   }

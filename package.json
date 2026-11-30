@@ -12,20 +12,19 @@
   "dependencies": {
     "@lucide/vue": "^1.43.0",
     "@supabase/supabase-js": "^2.116.0",
-    "@types/sortablejs": "^1.15.9",
-    "autoprefixer": "^10.5.5",
-    "lucide-vue-next": "^1.0.0",
     "pinia": "^4.0.3",
-    "postcss": "^8.5.28",
     "sortablejs": "^1.15.7",
-    "tailwindcss": "^3.4.17",
     "vue": "^3.5.41"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",
+    "@types/sortablejs": "^1.15.9",
     "@vitejs/plugin-vue": "^6.0.8",
     "@vue/tsconfig": "^0.9.1",
+    "autoprefixer": "^10.5.5",
     "gh-pages": "^6.3.0",
+    "postcss": "^8.5.28",
+    "tailwindcss": "^3.4.17",
     "typescript": "~6.0.2",
     "vite": "^8.2.2",
     "vue-tsc": "^3.3.11"

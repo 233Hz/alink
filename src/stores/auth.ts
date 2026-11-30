@@ -1,8 +1,11 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import type { User, Session } from '@supabase/supabase-js';
-import { supabase, clearSupabaseAuthStorage } from '../lib/supabase';
+import { supabase, clearSupabaseAuthStorage, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
 import { clearNavCache } from '../lib/persistence';
+
+/** 多实例/HMR 时只绑定一次 auth 状态监听 */
+let authListenerBound = false;
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(null);
@@ -22,11 +25,14 @@ export const useAuthStore = defineStore('auth', () => {
       session.value = data?.session || null;
       user.value = data?.session?.user || null;
 
-      // Subscribe to auth state changes
-      supabase.auth.onAuthStateChange((_event, currentSession) => {
-        session.value = currentSession;
-        user.value = currentSession?.user || null;
-      });
+      // Subscribe to auth state changes（只绑定一次，避免重复回调）
+      if (!authListenerBound) {
+        authListenerBound = true;
+        supabase.auth.onAuthStateChange((_event, currentSession) => {
+          session.value = currentSession;
+          user.value = currentSession?.user || null;
+        });
+      }
     } catch (err) {
       console.error('Auth initialization error:', err);
     } finally {
@@ -71,14 +77,12 @@ export const useAuthStore = defineStore('auth', () => {
     });
     if (error) throw error;
 
-    // If Supabase didn't return an active session immediately, auto sign-in
-    // to establish a valid JWT session
-    if (!data.session) {
-      return await signIn(email, password);
+    // 开启「邮箱确认」时 signUp 不会返回 session：先不写登录态，
+    // 由调用方提示用户去邮箱验证；此时强行 signIn 只会得到 "Email not confirmed"。
+    if (data.session) {
+      user.value = data.user;
+      session.value = data.session;
     }
-
-    user.value = data.user;
-    session.value = data.session;
     return data;
   }
 
@@ -119,6 +123,33 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  /**
+   * 撤销服务端会话（尽力而为）。
+   *
+   * 注意不能用 `supabase.auth.admin.signOut()`：那是 service_role 专属的
+   * 管理接口，浏览器里只有 anon key，请求必然 401，等于从来没生效过。
+   * 这里用公开的 /auth/v1/logout 接口 + 用户自己的 access token，
+   * 并且必须在清理本地存储之前把 token 取出来。
+   */
+  async function revokeServerSession(accessToken: string) {
+    try {
+      const res = await fetch(`${supabaseUrl}/auth/v1/logout?scope=global`, {
+        method: 'POST',
+        headers: {
+          apikey: supabaseAnonKey,
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+      });
+      if (!res.ok) {
+        console.warn('ALink: 服务端会话撤销失败，本地已登出 -', res.status);
+      }
+    } catch (err) {
+      console.warn('ALink: 服务端会话撤销异常，本地已登出 -', err);
+    }
+  }
+
   async function signOut() {
     const accessToken = session.value?.access_token;
 
@@ -127,14 +158,7 @@ export const useAuthStore = defineStore('auth', () => {
 
     // 2) 尽力撤销服务端会话（失败也不影响本地已登出的结果）
     if (accessToken) {
-      try {
-        const { error } = await supabase.auth.admin.signOut(accessToken, 'global');
-        if (error) {
-          console.warn('ALink: 服务端会话撤销失败，本地已登出 -', error.message);
-        }
-      } catch (err) {
-        console.warn('ALink: 服务端会话撤销异常，本地已登出 -', err);
-      }
+      await revokeServerSession(accessToken);
     }
 
     // 3) 兜底：防止 auth 库在请求过程中又回写过会话数据

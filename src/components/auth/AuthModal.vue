@@ -5,6 +5,11 @@
     @click.self="close"
   >
     <div
+      ref="dialogRef"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="isResetMode ? '重置 ALink 密码' : isSignUp ? '创建 ALink 账号' : '登录 ALink 账号'"
+      tabindex="-1"
       class="w-full max-w-sm max-h-[88vh] sm:max-h-[90vh] flex flex-col bg-white dark:bg-black text-black dark:text-white border-2 border-black dark:border-white rounded-none overflow-hidden"
     >
       <!-- Header -->
@@ -39,6 +44,7 @@
               v-model="email"
               type="email"
               required
+              data-autofocus
               placeholder="you@example.com"
               class="w-full pl-7 pr-2 py-2 text-sm border-0 border-b-2 border-black dark:border-white bg-transparent text-black dark:text-white rounded-none focus:outline-none focus:border-[#ff3366] transition-colors placeholder:text-gray-400"
             />
@@ -130,6 +136,7 @@ import { ref, watch } from 'vue';
 import { Mail, Lock, Eye, EyeOff, Loader2, X } from '@lucide/vue';
 import { useAuthStore } from '../../stores/auth';
 import { useNavStore } from '../../stores/nav';
+import { useModalA11y } from '../../composables/useModalA11y';
 
 const props = defineProps<{
   isOpen: boolean;
@@ -141,6 +148,9 @@ const emit = defineEmits<{
 
 const authStore = useAuthStore();
 const navStore = useNavStore();
+
+const dialogRef = ref<HTMLElement | null>(null);
+useModalA11y({ isOpen: () => props.isOpen, containerRef: dialogRef, onClose: close });
 
 const isSignUp = ref(false);
 const isResetMode = ref(false);
@@ -159,7 +169,8 @@ watch(
       errorMsg.value = '';
       successMsg.value = '';
     }
-  }
+  },
+  { immediate: true }
 );
 
 async function handleSubmit() {
@@ -175,7 +186,12 @@ async function handleSubmit() {
       await authStore.resetPasswordForEmail(email.value);
       successMsg.value = '重置密码链接已发送至邮箱，请查收邮件并根据提示重置！';
     } else if (isSignUp.value) {
-      await authStore.signUp(email.value, password.value);
+      const data = await authStore.signUp(email.value, password.value);
+      if (!data.session) {
+        // 项目开启邮箱确认时不会直接返回会话，提示用户去激活而不是强行登录
+        successMsg.value = '注册成功！请前往邮箱点击验证链接完成激活，然后回来登录。';
+        return;
+      }
       successMsg.value = '注册成功！正在进入系统...';
       await navStore.fetchData();
       setTimeout(() => {
@@ -189,15 +205,15 @@ async function handleSubmit() {
         close();
       }, 800);
     }
-  } catch (err: any) {
+  } catch (err) {
     console.error('Auth error:', err);
-    let msg = err.message || '认证失败，请检查邮箱与密码';
+    let msg = err instanceof Error ? err.message : '认证失败，请检查邮箱与密码';
     if (msg.includes('User already registered')) {
       msg = '该邮箱已注册，请直接点击下方“去登录”';
     } else if (msg.includes('Invalid login credentials')) {
       msg = '邮箱或密码错误，请检查后重新输入';
     } else if (msg.includes('Email not confirmed')) {
-      msg = '邮箱尚未激活，请刷新后重试';
+      msg = '邮箱尚未激活，请查收验证邮件后再登录';
     }
     errorMsg.value = msg;
   } finally {

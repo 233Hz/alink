@@ -196,11 +196,11 @@
 <script setup lang="ts">
 import { computed, ref, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { Plus, FolderPlus, Bookmark } from '@lucide/vue';
-import Sortable from 'sortablejs';
+import type Sortable from 'sortablejs';
 import { useNavStore } from '../../stores/nav';
 import WebsiteCard from './WebsiteCard.vue';
 import DynamicIcon from '../common/DynamicIcon.vue';
-import { createDragAutoScroller } from '../../utils/dragAutoScroll';
+import { createCardSortable, reorderIds } from '../../utils/sortable';
 import type { Website } from '../../types';
 
 const emit = defineEmits<{
@@ -243,10 +243,10 @@ const headerSubtitle = computed(() => {
   return '';
 });
 
-// --- 拖拽排序逻辑 (SortableJS - 支持 PC 鼠标与移动端触控，边缘及超出视口跟随滚动) ---
+// --- 拖拽排序逻辑（SortableJS 配置与 DOM 还原统一封装在 utils/sortable.ts） ---
 const filteredGridRef = ref<HTMLElement | null>(null);
 const categoryGridRefs = new Map<string, HTMLElement>();
-const autoScroller = createDragAutoScroller();
+const sortableInstances: Sortable[] = [];
 
 function setCategoryGridRef(key: string, el: HTMLElement | null) {
   if (el) {
@@ -256,12 +256,27 @@ function setCategoryGridRef(key: string, el: HTMLElement | null) {
   }
 }
 
-const sortableInstances: Sortable[] = [];
-
 function cleanupSortables() {
-  autoScroller.stop();
   sortableInstances.forEach((s) => s.destroy());
   sortableInstances.length = 0;
+}
+
+/**
+ * 拖拽结束后按新顺序落库。
+ * 落库失败时 store 已回滚内存顺序，这里再从云端拉一次，确保界面与数据库一致。
+ */
+async function handleReorder(
+  categoryId: string | null,
+  currentList: readonly Website[],
+  oldIndex: number,
+  newIndex: number
+) {
+  try {
+    await navStore.reorderWebsites(categoryId, reorderIds(currentList, oldIndex, newIndex));
+  } catch (err) {
+    console.error('保存网址顺序失败，正在与云端重新同步：', err);
+    await navStore.fetchData();
+  }
 }
 
 function initSortables() {
@@ -274,108 +289,43 @@ function initSortables() {
     const targetCatId =
       navStore.activeCategoryId === 'UNCATEGORIZED' ? null : navStore.activeCategoryId;
 
-    const s = Sortable.create(filteredGridRef.value, {
-      handle: '.card-drag-handle',
-      animation: 180,
-      ghostClass: 'opacity-25',
-      chosenClass: 'scale-[1.01]',
-      dragClass: 'opacity-90',
-      fallbackClass: 'opacity-90',
-      forceFallback: true,
-      fallbackOnBody: true,
-      touchStartThreshold: 3,
-      fallbackTolerance: 3,
-      delay: 0,
-      delayOnTouchOnly: true,
-      scroll: false,
-      onStart: (evt) => {
-        const mainEl = (evt.from.closest('main') || document.querySelector('main')) as HTMLElement | null;
-        autoScroller.start(mainEl, (evt as any).originalEvent);
-      },
-      onEnd: async (evt) => {
-        autoScroller.stop();
-        const { oldIndex, newIndex, from, item } = evt;
-        if (oldIndex === undefined || newIndex === undefined || oldIndex === newIndex) return;
+    sortableInstances.push(
+      createCardSortable({
+        el: filteredGridRef.value,
+        onReorder: (oldIndex, newIndex) =>
+          handleReorder(targetCatId, navStore.filteredWebsites, oldIndex, newIndex),
+      })
+    );
+    return;
+  }
 
-        // 还原 DOM 节点位置，交由 Vue 虚拟 DOM 驱动渲染
-        from.removeChild(item);
-        const targetEl = from.children[oldIndex];
-        if (targetEl) {
-          from.insertBefore(item, targetEl);
-        } else {
-          from.appendChild(item);
-        }
+  categoryGridRefs.forEach((el, catKey) => {
+    if (!el) return;
+    const targetCatId = catKey === 'uncategorized' ? null : catKey;
 
-        const currentList = [...navStore.filteredWebsites];
-        const newOrderedIds = currentList.map((site) => site.id);
-        const [movedId] = newOrderedIds.splice(oldIndex, 1);
-        newOrderedIds.splice(newIndex, 0, movedId);
-
-        await navStore.reorderWebsites(targetCatId, newOrderedIds);
-      },
-    });
-    sortableInstances.push(s);
-  } else {
-    categoryGridRefs.forEach((el, catKey) => {
-      if (!el) return;
-      const targetCatId = catKey === 'uncategorized' ? null : catKey;
-
-      const s = Sortable.create(el, {
-        handle: '.card-drag-handle',
-        animation: 180,
-        ghostClass: 'opacity-25',
-        chosenClass: 'scale-[1.01]',
-        dragClass: 'opacity-90',
-        fallbackClass: 'opacity-90',
-        forceFallback: true,
-        fallbackOnBody: true,
-        touchStartThreshold: 3,
-        fallbackTolerance: 3,
-        delay: 0,
-        delayOnTouchOnly: true,
-        scroll: false,
-        onStart: (evt) => {
-          const mainEl = (evt.from.closest('main') || document.querySelector('main')) as HTMLElement | null;
-          autoScroller.start(mainEl, (evt as any).originalEvent);
-        },
-        onEnd: async (evt) => {
-          autoScroller.stop();
-          const { oldIndex, newIndex, from, item } = evt;
-          if (oldIndex === undefined || newIndex === undefined || oldIndex === newIndex) return;
-
-          from.removeChild(item);
-          const targetEl = from.children[oldIndex];
-          if (targetEl) {
-            from.insertBefore(item, targetEl);
-          } else {
-            from.appendChild(item);
-          }
-
+    sortableInstances.push(
+      createCardSortable({
+        el,
+        onReorder: (oldIndex, newIndex) => {
           const group = navStore.groupedCategoriesWithWebsites.find((g) => {
             const id = g.category ? g.category.id : 'uncategorized';
             return id === catKey;
           });
           if (!group) return;
-
-          const currentList = [...group.websites];
-          const newOrderedIds = currentList.map((site) => site.id);
-          const [movedId] = newOrderedIds.splice(oldIndex, 1);
-          newOrderedIds.splice(newIndex, 0, movedId);
-
-          await navStore.reorderWebsites(targetCatId, newOrderedIds);
+          return handleReorder(targetCatId, group.websites, oldIndex, newIndex);
         },
-      });
-      sortableInstances.push(s);
-    });
-  }
+      })
+    );
+  });
 }
 
 watch(
   [
     () => navStore.activeCategoryId,
     () => navStore.searchQuery,
-    () => navStore.categories.length,
-    () => navStore.websites.length,
+    // 分类增删改、网址增删才需要重建实例；单纯调整顺序时 Vue 会自行重排
+    () => navStore.sortedCategories.map((c) => c.id).join(','),
+    () => navStore.sortedWebsites.length,
   ],
   () => {
     nextTick(initSortables);

@@ -94,9 +94,14 @@
         class="group/item relative"
       >
         <div
+          role="button"
+          tabindex="0"
+          :aria-current="navStore.activeCategoryId === cat.id ? 'true' : undefined"
           @click="navStore.activeCategoryId = cat.id"
+          @keydown.enter.prevent="navStore.activeCategoryId = cat.id"
+          @keydown.space.prevent="navStore.activeCategoryId = cat.id"
           :class="[
-            'w-full flex items-center gap-3 px-3 py-2 text-xs font-bold rounded-none transition-colors cursor-pointer border-2',
+            'w-full flex items-center gap-3 px-3 py-2 text-xs font-bold rounded-none transition-colors cursor-pointer border-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ff3366]',
             navStore.activeCategoryId === cat.id
               ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white'
               : 'border-transparent hover:border-black dark:hover:border-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black',

@@ -11,6 +11,11 @@
 
     <!-- Modal Content -->
     <div
+      ref="dialogRef"
+      role="dialog"
+      aria-modal="true"
+      aria-label="修改密码"
+      tabindex="-1"
       class="relative w-full max-w-md bg-white dark:bg-black text-black dark:text-white border-2 border-black dark:border-white p-6 sm:p-8 rounded-none z-10"
     >
       <!-- Header -->
@@ -51,6 +56,7 @@
             <input
               v-model="newPassword"
               :type="showNewPassword ? 'text' : 'password'"
+              data-autofocus
               placeholder="请输入新密码（至少 6 位）"
               required
               minlength="6"
@@ -136,6 +142,7 @@
 import { ref, watch } from 'vue';
 import { Lock, Eye, EyeOff, Loader2, KeyRound, X } from '@lucide/vue';
 import { useAuthStore } from '../../stores/auth';
+import { useModalA11y } from '../../composables/useModalA11y';
 
 const props = defineProps<{
   isOpen: boolean;
@@ -147,6 +154,9 @@ const emit = defineEmits<{
 }>();
 
 const authStore = useAuthStore();
+
+const dialogRef = ref<HTMLElement | null>(null);
+useModalA11y({ isOpen: () => props.isOpen, containerRef: dialogRef, onClose: close });
 
 const newPassword = ref('');
 const confirmPassword = ref('');
@@ -167,7 +177,8 @@ watch(
       errorMsg.value = '';
       successMsg.value = '';
     }
-  }
+  },
+  { immediate: true }
 );
 
 async function handleSubmit() {
@@ -198,9 +209,9 @@ async function handleSubmit() {
       emit('success');
       close();
     }, 1000);
-  } catch (err: any) {
+  } catch (err) {
     console.error('Update password error:', err);
-    errorMsg.value = err.message || '修改密码失败，请重试';
+    errorMsg.value = err instanceof Error ? err.message : '修改密码失败，请重试';
   } finally {
     submitting.value = false;
   }

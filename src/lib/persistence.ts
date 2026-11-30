@@ -142,7 +142,6 @@ export function writeActiveCategoryId(id: string): void {
 
 const SEARCH_HISTORY_KEY = 'alink_search_history_v1';
 const MAX_SEARCH_HISTORY = 10;
-
 export function readSearchHistory(): string[] {
   try {
     const raw = localStorage.getItem(SEARCH_HISTORY_KEY);
@@ -189,4 +188,108 @@ export function clearSearchHistory(): void {
     /* 忽略 */
   }
 }
+
+const SEARCH_ENGINE_KEY = 'alink_search_engine';
+
+/** 记住上次使用的搜索引擎（与其它本地状态统一走本模块，避免散落各处） */
+export function readSearchEngineId(): string | null {
+  try {
+    return localStorage.getItem(SEARCH_ENGINE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function writeSearchEngineId(id: string): void {
+  try {
+    localStorage.setItem(SEARCH_ENGINE_KEY, id);
+  } catch {
+    /* 忽略 */
+  }
+}
+
+/**
+ * 已解析成功的 favicon（domain -> url）持久化缓存。
+ *
+ * 之前只存在内存 Map 里，刷新一次就失效，导致每次冷启动都要重新走一遍
+ * 多级兜底（包含必然失败的候选）。这里落盘并带 30 天 TTL，把失败链路
+ * 从「每次访问」变成「每 30 天一次」。
+ */
+const FAVICON_CACHE_KEY = 'alink_favicon_cache_v1';
+const FAVICON_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const FAVICON_MAX_ENTRIES = 300;
+
+interface FaviconCacheEntry {
+  url: string;
+  at: number;
+}
+
+type FaviconCacheMap = Record<string, FaviconCacheEntry>;
+
+/** 进程内副本，避免每张卡片都 JSON.parse 一遍整个缓存 */
+let faviconCache: FaviconCacheMap | null = null;
+
+function loadFaviconCache(): FaviconCacheMap {
+  if (faviconCache) return faviconCache;
+
+  const result: FaviconCacheMap = {};
+  try {
+    const raw = localStorage.getItem(FAVICON_CACHE_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    if (isRecord(parsed)) {
+      for (const [domain, entry] of Object.entries(parsed)) {
+        if (!isRecord(entry)) continue;
+        const url = asString(entry.url);
+        if (!url) continue;
+        result[domain] = { url, at: asNumber(entry.at) };
+      }
+    }
+  } catch {
+    /* 损坏的缓存直接当作空 */
+  }
+  faviconCache = result;
+  return result;
+}
+
+function flushFaviconCache(): void {
+  if (!faviconCache) return;
+  try {
+    localStorage.setItem(FAVICON_CACHE_KEY, JSON.stringify(faviconCache));
+  } catch {
+    /* 配额超限时放弃持久化，不影响页面 */
+  }
+}
+
+export function readFaviconResolution(domain: string): string | null {
+  if (!domain) return null;
+  const cache = loadFaviconCache();
+  const entry = cache[domain];
+  if (!entry) return null;
+
+  if (Date.now() - entry.at > FAVICON_TTL_MS) {
+    delete cache[domain];
+    flushFaviconCache();
+    return null;
+  }
+  return entry.url;
+}
+
+export function writeFaviconResolution(domain: string, url: string): void {
+  if (!domain || !url) return;
+
+  const cache = loadFaviconCache();
+  cache[domain] = { url, at: Date.now() };
+
+  // 超出上限时按时间淘汰最旧的条目
+  const keys = Object.keys(cache);
+  if (keys.length > FAVICON_MAX_ENTRIES) {
+    keys
+      .sort((a, b) => cache[a].at - cache[b].at)
+      .slice(0, keys.length - FAVICON_MAX_ENTRIES)
+      .forEach((key) => delete cache[key]);
+  }
+
+  flushFaviconCache();
+}
+
 

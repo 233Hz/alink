@@ -5,6 +5,11 @@
     @click.self="close"
   >
     <div
+      ref="dialogRef"
+      role="dialog"
+      aria-modal="true"
+      aria-label="排序管理中心"
+      tabindex="-1"
       class="w-full max-w-2xl h-[82vh] sm:h-[85vh] max-h-[660px] sm:max-h-[720px] min-h-[460px] flex flex-col bg-white dark:bg-black text-black dark:text-white border-2 border-black dark:border-white rounded-none overflow-hidden"
     >
       <!-- Modal Header -->
@@ -55,6 +60,8 @@
       <!-- Pinned Notification Banner -->
       <div
         v-if="statusMsg"
+        role="status"
+        aria-live="polite"
         class="px-4 sm:px-6 py-2.5 bg-black text-white dark:bg-white dark:text-black font-bold font-mono text-xs border-b-2 border-black dark:border-white flex items-center justify-between z-20 flex-shrink-0"
       >
         <div class="flex items-center gap-2 min-w-0">
@@ -154,15 +161,21 @@
         <!-- TAB 1: Categories Drag Sorting -->
         <div v-if="activeTab === 'categories'" class="space-y-4">
           <p class="text-xs font-mono text-gray-500">
-            按住左侧把手拖动可调整分类顺序，支持 PC 鼠标与移动端触摸：
+            按住左侧把手拖动可调整分类顺序，支持 PC 鼠标与移动端触摸；键盘用户可聚焦条目后按 ↑ / ↓ 调整。
           </p>
 
-          <div v-if="localCategories.length > 0" ref="categoriesListRef" class="space-y-2">
+          <div v-if="localCategories.length > 0" ref="categoriesListRef" role="list" class="space-y-2">
             <div
               v-for="(cat, index) in localCategories"
               :key="cat.id"
               :data-id="cat.id"
-              class="group flex items-center justify-between p-2.5 sm:p-3 border-2 border-black dark:border-white bg-white dark:bg-black gap-2 sm:gap-3 rounded-none transition-colors"
+              :data-row-id="cat.id"
+              role="listitem"
+              tabindex="0"
+              :aria-label="`第 ${index + 1} 项：${cat.name}，按上下方向键调整顺序`"
+              @keydown.up.prevent="moveCategoryByKeyboard(cat.id, -1)"
+              @keydown.down.prevent="moveCategoryByKeyboard(cat.id, 1)"
+              class="group flex items-center justify-between p-2.5 sm:p-3 border-2 border-black dark:border-white bg-white dark:bg-black gap-2 sm:gap-3 rounded-none transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ff3366]"
             >
               <!-- Left: Drag Handle, Number Badge, Icon, Name -->
               <div class="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
@@ -206,15 +219,21 @@
         <!-- TAB 2: Websites Drag Sorting -->
         <div v-else class="space-y-4">
           <p class="text-xs font-mono text-gray-500">
-            按住左侧把手拖动可调整当前分类下的网址顺序，支持 PC 鼠标与移动端触摸：
+            按住左侧把手拖动可调整当前分类下的网址顺序，支持 PC 鼠标与移动端触摸；键盘用户可聚焦条目后按 ↑ / ↓ 调整。
           </p>
 
-          <div v-if="filteredLocalWebsites.length > 0" ref="websitesListRef" class="space-y-2">
+          <div v-if="filteredLocalWebsites.length > 0" ref="websitesListRef" role="list" class="space-y-2">
             <div
               v-for="(site, index) in filteredLocalWebsites"
               :key="site.id"
               :data-id="site.id"
-              class="group flex items-center justify-between p-2.5 sm:p-3 border-2 border-black dark:border-white bg-white dark:bg-black gap-2 sm:gap-3 rounded-none transition-colors"
+              :data-row-id="site.id"
+              role="listitem"
+              tabindex="0"
+              :aria-label="`第 ${index + 1} 项：${site.title}，按上下方向键调整顺序`"
+              @keydown.up.prevent="moveWebsiteByKeyboard(site.id, -1)"
+              @keydown.down.prevent="moveWebsiteByKeyboard(site.id, 1)"
+              class="group flex items-center justify-between p-2.5 sm:p-3 border-2 border-black dark:border-white bg-white dark:bg-black gap-2 sm:gap-3 rounded-none transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ff3366]"
             >
               <div class="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
                 <div
@@ -289,12 +308,13 @@ import {
   ChevronDown,
   Check,
 } from '@lucide/vue';
-import Sortable from 'sortablejs';
+import type Sortable from 'sortablejs';
 import { useNavStore } from '../../stores/nav';
 import type { Category, Website } from '../../types';
 import DynamicIcon from '../common/DynamicIcon.vue';
 import WebsiteIcon from '../common/WebsiteIcon.vue';
-import { createDragAutoScroller } from '../../utils/dragAutoScroll';
+import { createCardSortable } from '../../utils/sortable';
+import { useModalA11y } from '../../composables/useModalA11y';
 
 const props = defineProps<{
   isOpen: boolean;
@@ -303,6 +323,9 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'close'): void;
 }>();
+
+const dialogRef = ref<HTMLElement | null>(null);
+useModalA11y({ isOpen: () => props.isOpen, containerRef: dialogRef, onClose: close });
 
 const navStore = useNavStore();
 const activeTab = ref<'categories' | 'websites'>('categories');
@@ -315,13 +338,11 @@ const isErrorStatus = computed(() => statusMsg.value.includes('出错') || statu
 const modalScrollContainerRef = ref<HTMLElement | null>(null);
 const categoriesListRef = ref<HTMLElement | null>(null);
 const websitesListRef = ref<HTMLElement | null>(null);
-const autoScroller = createDragAutoScroller();
 
 let catSortable: Sortable | null = null;
 let webSortable: Sortable | null = null;
 
 function cleanupSortables() {
-  autoScroller.stop();
   if (catSortable) {
     catSortable.destroy();
     catSortable = null;
@@ -332,100 +353,124 @@ function cleanupSortables() {
   }
 }
 
+/** 保存失败时把草稿恢复成 store 里的真实顺序（store 内部已回滚） */
+function restoreDraftFromStore() {
+  localCategories.value = navStore.sortedCategories.map((c) => ({ ...c }));
+  localWebsites.value = navStore.sortedWebsites.map((w) => ({ ...w }));
+}
+
+async function persistOrder(save: () => Promise<void>, successText: string) {
+  try {
+    await save();
+    statusMsg.value = successText;
+  } catch (err) {
+    restoreDraftFromStore();
+    statusMsg.value = `保存失败：${(err as Error).message || '请稍后重试'}（顺序已恢复）`;
+  }
+}
+
+/** 键盘调整顺序后把焦点留在同一行，避免焦点丢失 */
+async function focusRow(id: string) {
+  await nextTick();
+  dialogRef.value?.querySelector<HTMLElement>(`[data-row-id="${id}"]`)?.focus();
+}
+
+async function moveCategoryByKeyboard(id: string, delta: number) {
+  const list = [...localCategories.value];
+  const index = list.findIndex((c) => c.id === id);
+  const target = index + delta;
+  if (index === -1 || target < 0 || target >= list.length) return;
+
+  const [moved] = list.splice(index, 1);
+  if (!moved) return;
+  list.splice(target, 0, moved);
+  localCategories.value = list;
+
+  await persistOrder(
+    () => navStore.reorderCategories(list.map((c) => c.id)),
+    '分类顺序已成功更新'
+  );
+  await focusRow(id);
+}
+
+async function moveWebsiteByKeyboard(id: string, delta: number) {
+  const list = [...filteredLocalWebsites.value];
+  const index = list.findIndex((w) => w.id === id);
+  const target = index + delta;
+  if (index === -1 || target < 0 || target >= list.length) return;
+
+  const [moved] = list.splice(index, 1);
+  if (!moved) return;
+  list.splice(target, 0, moved);
+  list.forEach((w, i) => {
+    w.order_index = i;
+  });
+
+  const otherSites = localWebsites.value.filter(
+    (w) => w.category_id !== selectedWebsiteCatId.value
+  );
+  localWebsites.value = [...otherSites, ...list];
+
+  await persistOrder(
+    () => navStore.reorderWebsites(selectedWebsiteCatId.value, list.map((w) => w.id)),
+    '网址顺序已成功更新'
+  );
+  await focusRow(id);
+}
+
 function initSortables() {
   cleanupSortables();
   if (!props.isOpen) return;
 
   if (activeTab.value === 'categories' && categoriesListRef.value) {
-    catSortable = Sortable.create(categoriesListRef.value, {
+    catSortable = createCardSortable({
+      el: categoriesListRef.value,
       handle: '.drag-handle',
-      animation: 180,
-      ghostClass: 'opacity-25',
-      chosenClass: 'scale-[1.01]',
-      dragClass: 'opacity-90',
-      fallbackClass: 'opacity-90',
-      forceFallback: true,
-      fallbackOnBody: true,
-      touchStartThreshold: 3,
-      fallbackTolerance: 3,
-      delay: 0,
-      delayOnTouchOnly: true,
-      scroll: false,
-      onStart: (evt) => {
-        autoScroller.start(modalScrollContainerRef.value, (evt as any).originalEvent);
-      },
-      onEnd: async (evt) => {
-        autoScroller.stop();
-        const { oldIndex, newIndex, from, item } = evt;
-        if (oldIndex === undefined || newIndex === undefined || oldIndex === newIndex) return;
-
-        // 还原 DOM 位置，让 Vue 接管重新渲染
-        from.removeChild(item);
-        const targetEl = from.children[oldIndex];
-        if (targetEl) {
-          from.insertBefore(item, targetEl);
-        } else {
-          from.appendChild(item);
-        }
-
+      scrollContainer: modalScrollContainerRef.value,
+      onReorder: async (oldIndex, newIndex) => {
         const nextList = [...localCategories.value];
         const [moved] = nextList.splice(oldIndex, 1);
+        if (!moved) return;
         nextList.splice(newIndex, 0, moved);
         localCategories.value = nextList;
 
-        const orderedIds = nextList.map((c) => c.id);
-        await navStore.reorderCategories(orderedIds);
-        statusMsg.value = '分类顺序已成功更新';
+        await persistOrder(
+          () => navStore.reorderCategories(nextList.map((c) => c.id)),
+          '分类顺序已成功更新'
+        );
       },
     });
-  } else if (activeTab.value === 'websites' && websitesListRef.value) {
-    webSortable = Sortable.create(websitesListRef.value, {
+    return;
+  }
+
+  if (activeTab.value === 'websites' && websitesListRef.value) {
+    webSortable = createCardSortable({
+      el: websitesListRef.value,
       handle: '.drag-handle',
-      animation: 180,
-      ghostClass: 'opacity-25',
-      chosenClass: 'scale-[1.01]',
-      dragClass: 'opacity-90',
-      fallbackClass: 'opacity-90',
-      forceFallback: true,
-      fallbackOnBody: true,
-      touchStartThreshold: 3,
-      fallbackTolerance: 3,
-      delay: 0,
-      delayOnTouchOnly: true,
-      scroll: false,
-      onStart: (evt) => {
-        autoScroller.start(modalScrollContainerRef.value, (evt as any).originalEvent);
-      },
-      onEnd: async (evt) => {
-        autoScroller.stop();
-        const { oldIndex, newIndex, from, item } = evt;
-        if (oldIndex === undefined || newIndex === undefined || oldIndex === newIndex) return;
+      scrollContainer: modalScrollContainerRef.value,
+      onReorder: async (oldIndex, newIndex) => {
+        const nextList = [...filteredLocalWebsites.value];
+        const [moved] = nextList.splice(oldIndex, 1);
+        if (!moved) return;
+        nextList.splice(newIndex, 0, moved);
 
-        from.removeChild(item);
-        const targetEl = from.children[oldIndex];
-        if (targetEl) {
-          from.insertBefore(item, targetEl);
-        } else {
-          from.appendChild(item);
-        }
-
-        const currentFiltered = [...filteredLocalWebsites.value];
-        const [moved] = currentFiltered.splice(oldIndex, 1);
-        currentFiltered.splice(newIndex, 0, moved);
-
-        const orderedIds = currentFiltered.map((w) => w.id);
-        await navStore.reorderWebsites(selectedWebsiteCatId.value, orderedIds);
-
-        // 同步内存数据
+        // 先把草稿更新到界面（order_index 同步成组内序号），失败时再整体回滚
+        nextList.forEach((w, i) => {
+          w.order_index = i;
+        });
         const otherSites = localWebsites.value.filter(
           (w) => w.category_id !== selectedWebsiteCatId.value
         );
-        currentFiltered.forEach((w, i) => {
-          w.order_index = i;
-        });
-        localWebsites.value = [...otherSites, ...currentFiltered];
+        localWebsites.value = [...otherSites, ...nextList];
 
-        statusMsg.value = '网址顺序已成功更新';
+        await persistOrder(
+          () =>
+            navStore.reorderWebsites(
+              selectedWebsiteCatId.value,
+              nextList.map((w) => w.id)
+            ),
+          '网址顺序已成功更新'
+        );
       },
     });
   }
@@ -460,8 +505,8 @@ watch(
     if (open) {
       statusMsg.value = '';
       isCatDropdownOpen.value = false;
-      localCategories.value = JSON.parse(JSON.stringify(navStore.sortedCategories));
-      localWebsites.value = JSON.parse(JSON.stringify(navStore.sortedWebsites));
+      localCategories.value = navStore.sortedCategories.map((c) => ({ ...c }));
+      localWebsites.value = navStore.sortedWebsites.map((w) => ({ ...w }));
 
       if (
         navStore.activeCategoryId &&
@@ -480,7 +525,9 @@ watch(
     } else {
       cleanupSortables();
     }
-  }
+  },
+  // 弹窗现在是 v-if 挂载的，挂载时 isOpen 已是 true，必须立即初始化草稿数据
+  { immediate: true }
 );
 
 watch(activeTab, () => {

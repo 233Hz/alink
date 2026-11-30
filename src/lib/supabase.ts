@@ -8,6 +8,9 @@ const supabaseAnonKey =
 
 const supabaseSchema = import.meta.env.VITE_SUPABASE_SCHEMA || 'web_nav';
 
+/** 供极少数需要直接调用 REST 的场景使用（例如退出登录时撤销服务端会话） */
+export { supabaseUrl, supabaseAnonKey };
+
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   db: {
     schema: supabaseSchema,

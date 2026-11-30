@@ -5,6 +5,11 @@
     @click.self="close"
   >
     <div
+      ref="dialogRef"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="category ? `删除分类：${category.name}` : '删除分类'"
+      tabindex="-1"
       class="w-full max-w-md bg-white dark:bg-black text-black dark:text-white border-2 border-black dark:border-white rounded-none overflow-hidden"
     >
       <div class="p-6">
@@ -98,6 +103,7 @@ import { ref, computed, watch } from 'vue';
 import { AlertTriangle, Loader2 } from '@lucide/vue';
 import { useNavStore } from '../../stores/nav';
 import type { Category } from '../../types';
+import { useModalA11y } from '../../composables/useModalA11y';
 
 const props = defineProps<{
   isOpen: boolean;
@@ -108,6 +114,9 @@ const emit = defineEmits<{
   (e: 'close'): void;
   (e: 'deleted'): void;
 }>();
+
+const dialogRef = ref<HTMLElement | null>(null);
+useModalA11y({ isOpen: () => props.isOpen, containerRef: dialogRef, onClose: close });
 
 const navStore = useNavStore();
 const deleteWebsites = ref(false);
@@ -137,8 +146,8 @@ async function handleConfirm() {
     await navStore.deleteCategory(props.category.id, deleteWebsites.value);
     emit('deleted');
     close();
-  } catch (err: any) {
-    errorMsg.value = err.message || '删除失败，请重试';
+  } catch (err) {
+    errorMsg.value = err instanceof Error ? err.message : '删除失败，请重试';
   } finally {
     deleting.value = false;
   }

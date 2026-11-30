@@ -10,6 +10,9 @@
           @click="emit('toggle-mobile-sidebar')"
           class="p-2 border-2 border-black dark:border-white md:hidden hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black rounded-none transition-colors"
           title="打开菜单"
+          aria-label="打开导航菜单"
+          aria-controls="mobile-drawer"
+          :aria-expanded="false"
         >
           <Menu class="w-4 h-4" />
         </button>
@@ -44,6 +47,9 @@
               @click="isEngineMenuOpen = !isEngineMenuOpen"
               class="h-8 sm:h-9 px-2 sm:px-2.5 flex items-center gap-1 text-xs font-bold border-r-2 border-black dark:border-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black transition-colors rounded-none whitespace-nowrap bg-transparent"
               title="切换搜索引擎"
+              aria-haspopup="listbox"
+              :aria-expanded="isEngineMenuOpen"
+              aria-label="切换搜索引擎"
             >
               <span>{{ currentEngine.name }}</span>
               <ChevronDown class="w-3 h-3" />
@@ -52,12 +58,16 @@
             <!-- Dropdown Menu -->
             <div
               v-if="isEngineMenuOpen"
+              role="listbox"
+              aria-label="搜索引擎列表"
               class="absolute left-0 top-full mt-1.5 w-28 bg-white dark:bg-black border-2 border-black dark:border-white rounded-none shadow-none z-50 py-1"
             >
               <button
                 v-for="eng in SEARCH_ENGINES"
                 :key="eng.id"
                 type="button"
+                role="option"
+                :aria-selected="eng.id === selectedEngineId"
                 @click="selectEngine(eng.id)"
                 class="w-full text-left px-3 py-1.5 text-xs font-bold hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black flex items-center justify-between transition-colors"
                 :class="{ 'bg-black text-white dark:bg-white dark:text-black': eng.id === selectedEngineId }"
@@ -80,6 +90,10 @@
             @keydown.enter="handleInputEnter"
             type="text"
             enterkeyhint="search"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-label="搜索"
+            :aria-expanded="isSuggestionsOpen"
             :placeholder="currentEngine.placeholder"
             class="flex-1 min-w-0 h-8 sm:h-9 px-2.5 text-xs sm:text-sm bg-transparent text-black dark:text-white rounded-none focus:outline-none placeholder:text-gray-400 dark:placeholder:text-gray-600"
           />
@@ -91,6 +105,7 @@
             @click="clearSearch"
             class="p-1 text-gray-500 hover:text-black dark:hover:text-white mr-1"
             title="清空内容"
+            aria-label="清空搜索内容"
           >
             <X class="w-3.5 h-3.5" />
           </button>
@@ -135,6 +150,7 @@
           @click="emit('open-reorder')"
           class="p-2 border-2 border-black dark:border-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black rounded-none transition-colors duration-200"
           title="排序管理中心"
+          aria-label="打开排序管理中心"
         >
           <ArrowUpDown class="w-4 h-4" />
         </button>
@@ -153,6 +169,8 @@
           @click="themeStore.toggleTheme"
           class="p-2 border-2 border-black dark:border-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black rounded-none transition-colors duration-200"
           :title="themeStore.isDark ? '切换到亮色模式' : '切换到暗黑模式'"
+          :aria-label="themeStore.isDark ? '切换到亮色模式' : '切换到暗黑模式'"
+          :aria-pressed="themeStore.isDark"
         >
           <Sun v-if="themeStore.isDark" class="w-4 h-4" />
           <Moon v-else class="w-4 h-4" />
@@ -163,6 +181,9 @@
           <button
             @click="isUserMenuOpen = !isUserMenuOpen"
             class="flex items-center p-1 border-2 border-black dark:border-white rounded-none hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black transition-colors"
+            aria-haspopup="menu"
+            :aria-expanded="isUserMenuOpen"
+            aria-label="账号菜单"
           >
             <div class="w-6 h-6 bg-black text-white dark:bg-white dark:text-black font-black text-xs flex items-center justify-center">
               {{ (authStore.user?.email || 'U').charAt(0).toUpperCase() }}
@@ -173,6 +194,7 @@
           <div
             v-if="isUserMenuOpen"
             @click.stop
+            role="menu"
             class="absolute right-0 mt-2 w-56 p-2 bg-white dark:bg-black border-2 border-black dark:border-white rounded-none z-50"
           >
             <div class="px-3 py-2 border-b-2 border-black dark:border-white mb-2">
@@ -238,6 +260,8 @@ import {
   addSearchHistoryItem,
   removeSearchHistoryItem,
   clearSearchHistory,
+  readSearchEngineId,
+  writeSearchEngineId,
 } from '../../lib/persistence';
 import {
   fetchWebSuggestions,
@@ -300,7 +324,7 @@ const SEARCH_ENGINES: SearchEngine[] = [
   },
 ];
 
-const selectedEngineId = ref<string>(localStorage.getItem('alink_search_engine') || 'bing');
+const selectedEngineId = ref<string>(readSearchEngineId() ?? 'bing');
 const isEngineMenuOpen = ref(false);
 const engineMenuRef = ref<HTMLElement | null>(null);
 
@@ -339,7 +363,7 @@ const quickSites = computed<MatchedSiteSuggestion[]>(() => {
 
 function selectEngine(id: string) {
   selectedEngineId.value = id;
-  localStorage.setItem('alink_search_engine', id);
+  writeSearchEngineId(id);
   isEngineMenuOpen.value = false;
   if (id === 'local') {
     navStore.searchQuery = searchInput.value;

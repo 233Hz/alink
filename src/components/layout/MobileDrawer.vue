@@ -204,6 +204,7 @@
 </template>
 
 <script setup lang="ts">
+import { onMounted, onUnmounted } from 'vue';
 import {
   X,
   LayoutGrid,
@@ -238,6 +239,14 @@ const emit = defineEmits<{
   (e: 'open-auth'): void;
   (e: 'open-change-password'): void;
 }>();
+
+/** Esc 关闭抽屉；移动端电池/返回键之外，外接键盘也能用 */
+function handleEsc(event: KeyboardEvent) {
+  if (event.key === 'Escape') emit('close');
+}
+
+onMounted(() => window.addEventListener('keydown', handleEsc));
+onUnmounted(() => window.removeEventListener('keydown', handleEsc));
 
 const navStore = useNavStore();
 const themeStore = useThemeStore();

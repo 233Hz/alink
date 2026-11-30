@@ -43,19 +43,33 @@ export const useNavStore = defineStore('nav', () => {
     return [...websites.value].sort((a, b) => a.order_index - b.order_index);
   });
 
+  // 按分类分组的网址索引：一次遍历建表，避免每个分类都 filter 一遍全量数据
+  // key 为 null 表示未分类；组内已按 order_index 升序
+  const websitesByCategory = computed(() => {
+    const map = new Map<string | null, Website[]>();
+    for (const site of websites.value) {
+      const key = site.category_id ?? null;
+      const bucket = map.get(key);
+      if (bucket) {
+        bucket.push(site);
+      } else {
+        map.set(key, [site]);
+      }
+    }
+    map.forEach((list) => list.sort((a, b) => a.order_index - b.order_index));
+    return map;
+  });
+
   // Calculate website counts per category
   const categoriesWithCounts = computed(() => {
-    return sortedCategories.value.map(cat => {
-      const count = websites.value.filter(w => w.category_id === cat.id).length;
-      return {
-        ...cat,
-        website_count: count,
-      };
-    });
+    return sortedCategories.value.map(cat => ({
+      ...cat,
+      website_count: websitesByCategory.value.get(cat.id)?.length ?? 0,
+    }));
   });
 
   const uncategorizedCount = computed(() => {
-    return websites.value.filter(w => !w.category_id).length;
+    return websitesByCategory.value.get(null)?.length ?? 0;
   });
 
   const totalWebsitesCount = computed(() => websites.value.length);
@@ -99,15 +113,14 @@ export const useNavStore = defineStore('nav', () => {
       return [];
     }
 
-    const groups: { category: Category | null; websites: Website[] }[] = [];
-
-    sortedCategories.value.forEach(cat => {
-      const sites = sortedWebsites.value.filter(w => w.category_id === cat.id);
-      groups.push({ category: cat, websites: sites });
-    });
+    const groups: { category: Category | null; websites: Website[] }[] =
+      sortedCategories.value.map((cat) => ({
+        category: cat,
+        websites: websitesByCategory.value.get(cat.id) ?? [],
+      }));
 
     // Add uncategorized if any exist
-    const uncategorized = sortedWebsites.value.filter(w => !w.category_id);
+    const uncategorized = websitesByCategory.value.get(null) ?? [];
     if (uncategorized.length > 0) {
       groups.push({
         category: {
@@ -126,22 +139,46 @@ export const useNavStore = defineStore('nav', () => {
     return groups;
   });
 
+  /** 把 Supabase / PostgREST 的错误翻译成用户能看懂的中文提示 */
+  function friendlyError(err: unknown): string {
+    const e = err as { code?: string; message?: string; status?: number } | null;
+    const code = e?.code ?? '';
+    const message = e?.message ?? '';
+
+    if (message.includes('Invalid schema')) {
+      return '数据库 schema 未暴露给 Data API，请在 Supabase 控制台把 web_nav 加入 Exposed schemas';
+    }
+    if (code === 'PGRST205' || message.includes('Could not find the table')) {
+      return '数据表不存在或未暴露，请检查 Supabase 项目配置';
+    }
+    if (code === 'PGRST106') {
+      return '数据库 schema 未暴露给 Data API，请检查 Supabase 项目配置';
+    }
+    if (message.includes('JWT') || e?.status === 401) {
+      return '登录凭证已失效，请重新登录后再试';
+    }
+    if (code === '42501' || message.includes('row-level security')) {
+      return '没有权限访问该数据，请重新登录后再试';
+    }
+    if (message.includes('Failed to fetch') || message.includes('NetworkError') || message.includes('Load failed')) {
+      return '网络连接失败，请检查网络后重试';
+    }
+    return message || '操作失败，请稍后重试';
+  }
+
   /** 判定错误是否源于会话失效 / RLS 拒绝 */
-  function isSessionError(err: any): boolean {
+  function isSessionError(err: unknown): boolean {
+    const e = err as { message?: string; code?: string; status?: number } | null;
     return (
-      err?.message?.includes('violates row-level security') ||
-      err?.code === '42501' ||
-      err?.status === 401 ||
-      err?.statusCode === '401'
+      !!e?.message?.includes('violates row-level security') ||
+      e?.code === '42501' ||
+      e?.status === 401
     );
   }
 
-  function handleDbError(err: any): never {
+  function handleDbError(err: unknown): never {
     console.error('Database operation failed:', err);
-    if (isSessionError(err)) {
-      throw new Error('登录凭证已失效或未生效，请重新登录后再试');
-    }
-    throw err;
+    throw new Error(friendlyError(err));
   }
 
   const LEGACY_GUEST_KEYS = ['alink_guest_categories', 'alink_guest_websites'];
@@ -309,11 +346,11 @@ export const useNavStore = defineStore('nav', () => {
 
         hydratedFromCache.value = true;
         persistCache();
-      } catch (err: any) {
+      } catch (err) {
         if (generation !== dataGeneration) return;
         console.error('Error fetching navigation data:', err);
         // 网络失败时保留缓存数据继续可用，仅以横幅提示同步失败
-        error.value = isSessionError(err) ? '登录凭证已失效，请重新登录' : err?.message || '获取数据失败';
+        error.value = isSessionError(err) ? '登录凭证已失效，请重新登录' : friendlyError(err);
       } finally {
         // 只有仍是最新代际的请求才收尾（已被新请求取代时不要覆盖新状态）
         if (generation === dataGeneration) {
@@ -371,7 +408,7 @@ export const useNavStore = defineStore('nav', () => {
       throw new Error('请先登录后再进行此操作');
     }
 
-    const updatePayload: any = {};
+    const updatePayload: Partial<Pick<Category, 'name' | 'icon' | 'order_index'>> = {};
     if (data.name !== undefined) updatePayload.name = data.name.trim();
     if (data.icon !== undefined) updatePayload.icon = data.icon;
     if (data.order_index !== undefined) updatePayload.order_index = data.order_index;
@@ -428,46 +465,11 @@ export const useNavStore = defineStore('nav', () => {
     persistCache();
   }
 
-  async function moveCategoryUp(id: string) {
-    const sorted = [...sortedCategories.value];
-    const index = sorted.findIndex(c => c.id === id);
-    if (index <= 0) return;
-
-    const current = sorted[index];
-    const prev = sorted[index - 1];
-
-    const tempOrder = current.order_index;
-    current.order_index = prev.order_index;
-    prev.order_index = tempOrder;
-
-    if (current.order_index === prev.order_index) {
-      current.order_index = index - 1;
-      prev.order_index = index;
-    }
-
-    await saveBatchCategoriesOrder([current, prev]);
-  }
-
-  async function moveCategoryDown(id: string) {
-    const sorted = [...sortedCategories.value];
-    const index = sorted.findIndex(c => c.id === id);
-    if (index === -1 || index >= sorted.length - 1) return;
-
-    const current = sorted[index];
-    const next = sorted[index + 1];
-
-    const tempOrder = current.order_index;
-    current.order_index = next.order_index;
-    next.order_index = tempOrder;
-
-    if (current.order_index === next.order_index) {
-      current.order_index = index + 1;
-      next.order_index = index;
-    }
-
-    await saveBatchCategoriesOrder([current, next]);
-  }
-
+  /**
+   * 批量写入分类顺序。
+   * 全部成功才落缓存；有任何失败就抛出，交给调用方回滚 + 提示，
+   * 避免出现「界面顺序变了、云端没变、还提示成功」的假成功。
+   */
   async function saveBatchCategoriesOrder(catsToUpdate: Category[]) {
     if (authStore.user && !authStore.session) {
       await authStore.ensureSession();
@@ -475,28 +477,49 @@ export const useNavStore = defineStore('nav', () => {
 
     if (!authStore.isAuthenticated || !authStore.user) {
       persistCache();
-      return;
+      throw new Error('登录已失效，请重新登录后再试');
     }
 
-    await Promise.all(
+    const errors = await Promise.all(
       catsToUpdate.map(async (c) => {
-        const { error: err } = await supabase.from('categories').update({ order_index: c.order_index }).eq('id', c.id);
-        if (err) console.error('Error updating category order:', err);
+        const { error } = await supabase
+          .from('categories')
+          .update({ order_index: c.order_index })
+          .eq('id', c.id);
+        return error;
       })
     );
+
+    const failed = errors.filter((err): err is NonNullable<typeof err> => !!err);
+    if (failed.length > 0) {
+      console.error('批量更新分类顺序失败：', failed);
+      handleDbError(failed[0]);
+    }
     persistCache();
   }
 
   async function reorderCategories(orderedIds: string[]) {
+    const previousOrder = new Map<string, number>();
     const updated: Category[] = [];
+
     orderedIds.forEach((id, newIndex) => {
       const cat = categories.value.find(c => c.id === id);
-      if (cat) {
-        cat.order_index = newIndex;
-        updated.push(cat);
-      }
+      if (!cat) return;
+      if (!previousOrder.has(id)) previousOrder.set(id, cat.order_index);
+      cat.order_index = newIndex;
+      updated.push(cat);
     });
-    await saveBatchCategoriesOrder(updated);
+
+    try {
+      await saveBatchCategoriesOrder(updated);
+    } catch (err) {
+      // 回滚内存顺序，让界面与云端保持一致
+      previousOrder.forEach((order, id) => {
+        const cat = categories.value.find(c => c.id === id);
+        if (cat) cat.order_index = order;
+      });
+      throw err;
+    }
   }
 
   // --- Website Actions ---
@@ -545,7 +568,9 @@ export const useNavStore = defineStore('nav', () => {
       throw new Error('请先登录后再进行此操作');
     }
 
-    const updatePayload: any = {};
+    const updatePayload: Partial<
+      Pick<Website, 'title' | 'url' | 'description' | 'icon_url' | 'category_id' | 'order_index'>
+    > = {};
     if (data.title !== undefined) updatePayload.title = data.title.trim();
     if (data.url !== undefined) updatePayload.url = data.url.trim();
     if (data.description !== undefined) updatePayload.description = data.description.trim();
@@ -584,59 +609,7 @@ export const useNavStore = defineStore('nav', () => {
     persistCache();
   }
 
-  async function moveWebsiteUp(id: string) {
-    const target = websites.value.find(w => w.id === id);
-    if (!target) return;
-
-    // Sibling websites in the same category
-    const siblings = websites.value
-      .filter(w => w.category_id === target.category_id)
-      .sort((a, b) => a.order_index - b.order_index);
-
-    const index = siblings.findIndex(w => w.id === id);
-    if (index <= 0) return;
-
-    const current = siblings[index];
-    const prev = siblings[index - 1];
-
-    const tempOrder = current.order_index;
-    current.order_index = prev.order_index;
-    prev.order_index = tempOrder;
-
-    if (current.order_index === prev.order_index) {
-      current.order_index = index - 1;
-      prev.order_index = index;
-    }
-
-    await saveBatchWebsitesOrder([current, prev]);
-  }
-
-  async function moveWebsiteDown(id: string) {
-    const target = websites.value.find(w => w.id === id);
-    if (!target) return;
-
-    const siblings = websites.value
-      .filter(w => w.category_id === target.category_id)
-      .sort((a, b) => a.order_index - b.order_index);
-
-    const index = siblings.findIndex(w => w.id === id);
-    if (index === -1 || index >= siblings.length - 1) return;
-
-    const current = siblings[index];
-    const next = siblings[index + 1];
-
-    const tempOrder = current.order_index;
-    current.order_index = next.order_index;
-    next.order_index = tempOrder;
-
-    if (current.order_index === next.order_index) {
-      current.order_index = index + 1;
-      next.order_index = index;
-    }
-
-    await saveBatchWebsitesOrder([current, next]);
-  }
-
+  /** 批量写入网址顺序，语义与 saveBatchCategoriesOrder 一致：有失败就抛出 */
   async function saveBatchWebsitesOrder(sitesToUpdate: Website[]) {
     if (authStore.user && !authStore.session) {
       await authStore.ensureSession();
@@ -644,28 +617,48 @@ export const useNavStore = defineStore('nav', () => {
 
     if (!authStore.isAuthenticated || !authStore.user) {
       persistCache();
-      return;
+      throw new Error('登录已失效，请重新登录后再试');
     }
 
-    await Promise.all(
+    const errors = await Promise.all(
       sitesToUpdate.map(async (w) => {
-        const { error: err } = await supabase.from('websites').update({ order_index: w.order_index }).eq('id', w.id);
-        if (err) console.error('Error updating website order:', err);
+        const { error } = await supabase
+          .from('websites')
+          .update({ order_index: w.order_index })
+          .eq('id', w.id);
+        return error;
       })
     );
+
+    const failed = errors.filter((err): err is NonNullable<typeof err> => !!err);
+    if (failed.length > 0) {
+      console.error('批量更新网址顺序失败：', failed);
+      handleDbError(failed[0]);
+    }
     persistCache();
   }
 
   async function reorderWebsites(_categoryId: string | null, orderedIds: string[]) {
+    const previousOrder = new Map<string, number>();
     const updated: Website[] = [];
+
     orderedIds.forEach((id, newIndex) => {
       const site = websites.value.find(w => w.id === id);
-      if (site) {
-        site.order_index = newIndex;
-        updated.push(site);
-      }
+      if (!site) return;
+      if (!previousOrder.has(id)) previousOrder.set(id, site.order_index);
+      site.order_index = newIndex;
+      updated.push(site);
     });
-    await saveBatchWebsitesOrder(updated);
+
+    try {
+      await saveBatchWebsitesOrder(updated);
+    } catch (err) {
+      previousOrder.forEach((order, id) => {
+        const site = websites.value.find(w => w.id === id);
+        if (site) site.order_index = order;
+      });
+      throw err;
+    }
   }
 
   return {
@@ -692,14 +685,10 @@ export const useNavStore = defineStore('nav', () => {
     createCategory,
     updateCategory,
     deleteCategory,
-    moveCategoryUp,
-    moveCategoryDown,
     reorderCategories,
     createWebsite,
     updateWebsite,
     deleteWebsite,
-    moveWebsiteUp,
-    moveWebsiteDown,
     reorderWebsites,
   };
 });

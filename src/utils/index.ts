@@ -1,3 +1,5 @@
+import { readFaviconResolution, writeFaviconResolution } from '../lib/persistence';
+
 export const COMMON_ICONS = [
   { name: 'Folder', label: '默认文件夹' },
   { name: 'Search', label: '搜索发现' },
@@ -107,22 +109,33 @@ function makeCandidate(url: string): FaviconCandidate {
 const resolvedFaviconCache = new Map<string, string>();
 
 export function rememberFaviconResolution(domain: string, url: string): void {
-  if (domain && url && !resolvedFaviconCache.has(domain)) {
+  if (!domain || !url) return;
+  if (!resolvedFaviconCache.has(domain)) {
     resolvedFaviconCache.set(domain, url);
   }
+  // 落盘，让下次冷启动直接命中，不必重走兜底链路
+  writeFaviconResolution(domain, url);
 }
 
 export function recallFaviconResolution(domain: string): string | null {
-  return resolvedFaviconCache.get(domain) ?? null;
+  const inMemory = resolvedFaviconCache.get(domain);
+  if (inMemory) return inMemory;
+
+  const persisted = readFaviconResolution(domain);
+  if (persisted) {
+    resolvedFaviconCache.set(domain, persisted);
+    return persisted;
+  }
+  return null;
 }
 
 /**
- * 获取多级兜底 Favicon 候选地址列表
- * 关键策略：
- * 1. 子域名（Subdomain）优先，失败后自动穿透尝试根域名（Apex Domain）
- * 2. 优先使用真实返回 404 的高质量服务（Icon Horse / DuckDuckGo），避免假 200 截断兜底
- * 3. 站点根目录 /favicon.ico 直链
- * 4. 每个候选都带独立超时；Google S2 作为海外/代理环境备用
+ * 获取多级兜底 Favicon 候选地址列表。
+ *
+ * 候选数量直接决定首屏请求量：此前每个域名最多 9 个候选（子域 4 + 根域 4 +
+ * Google），41 张卡片就是几百次请求，绝大多数是 404 或超时。现在收敛为
+ * 「已解析结果 → Icon Horse → 源站 favicon.ico → Google S2（末位备用）」，
+ * 典型情况 3 个请求即可命中，覆盖率仍由多级兜底保证。
  */
 export function getFaviconCandidates(rawUrl: string, customIconUrl?: string | null): FaviconCandidate[] {
   const candidates: FaviconCandidate[] = [];
@@ -141,7 +154,7 @@ export function getFaviconCandidates(rawUrl: string, customIconUrl?: string | nu
     return candidates;
   }
 
-  // Tier 1: 本会话已成功解析过的结果直接置顶（用户显式指定图标时不参与）
+  // Tier 1: 已解析成功过（内存或本地缓存）直接置顶，用户显式指定图标时不参与
   if (!custom) {
     const remembered = recallFaviconResolution(domain);
     if (remembered) {
@@ -149,26 +162,19 @@ export function getFaviconCandidates(rawUrl: string, customIconUrl?: string | nu
     }
   }
 
+  // Tier 2: Icon Horse（Cloudflare 全球 CDN，真实 404，覆盖率高）
+  candidates.push(makeCandidate(`https://icon.horse/icon/${encodeURIComponent(domain)}`));
+
+  // Tier 3: 子域名优先；失败后穿透尝试根域名
   const apex = extractApexDomain(domain);
-  const domains = [domain];
   if (apex && apex !== domain) {
-    domains.push(apex);
+    candidates.push(makeCandidate(`https://icon.horse/icon/${encodeURIComponent(apex)}`));
   }
 
-  // 对子域名与主域名进行多级真实探针候选
-  for (const d of domains) {
-    const enc = encodeURIComponent(d);
-    // 1. Icon Horse (Cloudflare 全球 CDN，真实 404，高清 PNG/SVG)
-    candidates.push(makeCandidate(`https://icon.horse/icon/${enc}`));
-    // 2. DuckDuckGo (国外/大厂站点覆盖极广，返回标准 404)
-    candidates.push(makeCandidate(`https://icons.duckduckgo.com/ip3/${enc}.ico`));
-    // 3. Cravatar (国内源快速缓存)
-    candidates.push(makeCandidate(`https://cn.cravatar.com/favicon/api/index.php?url=${enc}`));
-    // 4. 源站根目录直链
-    candidates.push(makeCandidate(`https://${d}/favicon.ico`));
-  }
+  // Tier 4: 源站根目录直链
+  candidates.push(makeCandidate(`https://${domain}/favicon.ico`));
 
-  // 备选: Google S2 (海外/开启代理环境备用)
+  // Tier 5: Google S2（海外/代理环境备用，末位兜底）
   candidates.push(makeCandidate(`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`));
 
   // 去重（保留首次出现的超时配置）
