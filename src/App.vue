@@ -110,6 +110,13 @@
       @close="isDeleteCategoryOpen = false"
     />
 
+    <DeleteWebsiteDialog
+      v-if="isDeleteWebsiteOpen && websiteToDelete"
+      :is-open="isDeleteWebsiteOpen"
+      :website="websiteToDelete"
+      @close="isDeleteWebsiteOpen = false"
+    />
+
     <ReorderModal
       v-if="isReorderModalOpen"
       :is-open="isReorderModalOpen"
@@ -150,6 +157,9 @@ const CategoryModal = defineAsyncComponent(() => import('./components/categories
 const DeleteCategoryDialog = defineAsyncComponent(
   () => import('./components/categories/DeleteCategoryDialog.vue')
 );
+const DeleteWebsiteDialog = defineAsyncComponent(
+  () => import('./components/websites/DeleteWebsiteDialog.vue')
+);
 const ReorderModal = defineAsyncComponent(() => import('./components/categories/ReorderModal.vue'));
 const AuthModal = defineAsyncComponent(() => import('./components/auth/AuthModal.vue'));
 const ChangePasswordModal = defineAsyncComponent(
@@ -165,6 +175,7 @@ const isMobileDrawerOpen = ref(false);
 const isWebsiteModalOpen = ref(false);
 const isCategoryModalOpen = ref(false);
 const isDeleteCategoryOpen = ref(false);
+const isDeleteWebsiteOpen = ref(false);
 const isReorderModalOpen = ref(false);
 const isAuthModalOpen = ref(false);
 const isChangePasswordModalOpen = ref(false);
@@ -173,6 +184,7 @@ const websiteToEdit = ref<Website | null>(null);
 const defaultWebsiteCategoryId = ref<string | null>(null);
 const categoryToEdit = ref<Category | null>(null);
 const categoryToDelete = ref<Category | null>(null);
+const websiteToDelete = ref<Website | null>(null);
 
 function checkAuth(): boolean {
   if (!authStore.isAuthenticated) {
@@ -201,11 +213,10 @@ function openEditWebsiteModal(site: Website) {
   isWebsiteModalOpen.value = true;
 }
 
-async function openDeleteWebsiteModal(site: Website) {
+function openDeleteWebsiteModal(site: Website) {
   if (!checkAuth()) return;
-  if (confirm(`确认要删除网址 “${site.title}” 吗？`)) {
-    await navStore.deleteWebsite(site.id);
-  }
+  websiteToDelete.value = site;
+  isDeleteWebsiteOpen.value = true;
 }
 
 function openAddCategoryModal() {

@@ -1,6 +1,9 @@
 <template>
   <div
     v-if="isOpen && totalItemCount > 0"
+    id="alink-search-suggestions"
+    role="listbox"
+    aria-label="搜索建议"
     class="absolute left-0 right-0 top-full mt-1.5 bg-white dark:bg-black border-2 border-black dark:border-white rounded-none shadow-none z-50 max-h-[65vh] sm:max-h-[460px] overflow-y-auto select-none"
   >
     <!-- 1. 输入内容为空时：展示搜索历史（或常用快捷网址） -->
@@ -27,6 +30,9 @@
           <div
             v-for="(item, idx) in historyList"
             :key="'hist-' + item"
+            :id="`alink-sug-${idx}`"
+            role="option"
+            :aria-selected="highlightedIndex === idx"
             @click="emit('select-query', item)"
             @mouseenter="emit('set-highlight', idx)"
             class="px-3 py-2 flex items-center justify-between gap-2 text-xs sm:text-sm cursor-pointer transition-colors"
@@ -42,6 +48,8 @@
             </div>
             <button
               type="button"
+              tabindex="-1"
+              aria-hidden="true"
               @click.stop="emit('delete-history', item)"
               class="p-1 opacity-60 hover:opacity-100 hover:text-[#ff3366] transition-opacity flex-shrink-0"
               title="删除此条记录"
@@ -68,6 +76,9 @@
           <div
             v-for="(site, idx) in quickSites"
             :key="'quick-' + site.id"
+            :id="`alink-sug-${idx}`"
+            role="option"
+            :aria-selected="highlightedIndex === idx"
             @click="emit('select-website', site)"
             @mouseenter="emit('set-highlight', idx)"
             class="px-3 py-2 flex items-center justify-between gap-2 text-xs sm:text-sm cursor-pointer transition-colors"
@@ -122,6 +133,9 @@
           <div
             v-for="(site, idx) in matchedWebsites"
             :key="'site-' + site.id"
+            :id="`alink-sug-${idx}`"
+            role="option"
+            :aria-selected="highlightedIndex === idx"
             @click="emit('select-website', site)"
             @mouseenter="emit('set-highlight', idx)"
             class="px-3 py-2 flex items-center justify-between gap-2 text-xs sm:text-sm cursor-pointer transition-colors"
@@ -174,6 +188,9 @@
           <div
             v-for="(cat, idx) in matchedCategories"
             :key="'cat-' + cat.id"
+            :id="`alink-sug-${matchedWebsites.length + idx}`"
+            role="option"
+            :aria-selected="highlightedIndex === matchedWebsites.length + idx"
             @click="emit('select-category', cat)"
             @mouseenter="emit('set-highlight', matchedWebsites.length + idx)"
             class="px-3 py-2 flex items-center justify-between gap-2 text-xs sm:text-sm cursor-pointer transition-colors"
@@ -215,6 +232,11 @@
           <div
             v-for="(text, idx) in webSuggestions"
             :key="'web-' + text"
+            :id="`alink-sug-${matchedWebsites.length + matchedCategories.length + idx}`"
+            role="option"
+            :aria-selected="
+              highlightedIndex === matchedWebsites.length + matchedCategories.length + idx
+            "
             @click="emit('select-query', text)"
             @mouseenter="
               emit('set-highlight', matchedWebsites.length + matchedCategories.length + idx)
@@ -232,6 +254,8 @@
             </div>
             <button
               type="button"
+              tabindex="-1"
+              aria-hidden="true"
               @click.stop="emit('fill-query', text)"
               class="p-1 opacity-50 hover:opacity-100 transition-opacity flex-shrink-0"
               title="填入搜索框"

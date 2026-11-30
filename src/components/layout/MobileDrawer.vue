@@ -11,6 +11,11 @@
 
     <!-- Drawer Panel -->
     <div
+      ref="dialogRef"
+      role="dialog"
+      aria-modal="true"
+      aria-label="导航菜单"
+      tabindex="-1"
       class="relative w-4/5 max-w-xs h-full bg-white dark:bg-black text-black dark:text-white border-r-2 border-black dark:border-white flex flex-col z-10"
     >
       <!-- Header -->
@@ -204,7 +209,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue';
+import { ref } from 'vue';
 import {
   X,
   LayoutGrid,
@@ -224,8 +229,9 @@ import { useThemeStore } from '../../stores/theme';
 import { useAuthStore } from '../../stores/auth';
 import type { Category } from '../../types';
 import DynamicIcon from '../common/DynamicIcon.vue';
+import { useModalA11y } from '../../composables/useModalA11y';
 
-defineProps<{
+const props = defineProps<{
   isOpen: boolean;
 }>();
 
@@ -240,13 +246,8 @@ const emit = defineEmits<{
   (e: 'open-change-password'): void;
 }>();
 
-/** Esc 关闭抽屉；移动端电池/返回键之外，外接键盘也能用 */
-function handleEsc(event: KeyboardEvent) {
-  if (event.key === 'Escape') emit('close');
-}
-
-onMounted(() => window.addEventListener('keydown', handleEsc));
-onUnmounted(() => window.removeEventListener('keydown', handleEsc));
+const dialogRef = ref<HTMLElement | null>(null);
+useModalA11y({ isOpen: () => props.isOpen, containerRef: dialogRef, onClose: () => emit('close') });
 
 const navStore = useNavStore();
 const themeStore = useThemeStore();

@@ -93,6 +93,10 @@
             role="combobox"
             aria-autocomplete="list"
             aria-label="搜索"
+            aria-controls="alink-search-suggestions"
+            :aria-activedescendant="
+              isSuggestionsOpen && highlightedIndex >= 0 ? `alink-sug-${highlightedIndex}` : undefined
+            "
             :aria-expanded="isSuggestionsOpen"
             :placeholder="currentEngine.placeholder"
             class="flex-1 min-w-0 h-8 sm:h-9 px-2.5 text-xs sm:text-sm bg-transparent text-black dark:text-white rounded-none focus:outline-none placeholder:text-gray-400 dark:placeholder:text-gray-600"

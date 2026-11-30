@@ -1,6 +1,8 @@
 import Sortable from 'sortablejs';
 import { createDragAutoScroller } from './dragAutoScroll';
 
+export { reorderIds } from './reorder';
+
 /**
  * 统一的卡片/条目拖拽排序封装。
  *
@@ -92,17 +94,4 @@ export function createCardSortable(options: CardSortableOptions): Sortable {
   };
 
   return instance;
-}
-
-/** 根据拖拽结果算出新的 id 顺序 */
-export function reorderIds<T extends { id: string }>(
-  list: readonly T[],
-  oldIndex: number,
-  newIndex: number
-): string[] {
-  const ids = list.map((item) => item.id);
-  const [moved] = ids.splice(oldIndex, 1);
-  if (moved === undefined) return ids;
-  ids.splice(newIndex, 0, moved);
-  return ids;
 }

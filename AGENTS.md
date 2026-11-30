@@ -7,9 +7,10 @@ ALink is a Chinese-language Vue 3 SPA for bookmark/category navigation. Data liv
 - `npm ci` — use npm. `package-lock.json` is tracked and is what CI uses.
 - `npm run dev` — Vite dev server, http://127.0.0.1:5173
 - `npm run build` — `vue-tsc -b && vite build`; the only typecheck/verification gate
+- `npm test` — Vitest unit tests (`src/**/*.spec.ts`); `npm run test:watch` for watch mode. CI runs it before the build.
 - `npm run preview` — serve the production build
 - `npm run deploy` — manual `gh-pages` publish; normally not needed, CI deploys on push to `main`
-- No tests, ESLint, or Prettier exist. Do not invent test/lint commands; verify with `npm run build` plus a browser check.
+- No ESLint or Prettier exist.
 
 Package-manager trap: an untracked, stale `pnpm-lock.yaml` exists locally and omits `sortablejs`. Running `pnpm install` produces a `node_modules` where `npm run build` fails on missing `sortablejs`. Ignore/delete it and stay on npm.
 
