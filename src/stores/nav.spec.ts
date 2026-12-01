@@ -9,6 +9,7 @@ import type { Category, Website } from '../types';
  */
 const dbState = vi.hoisted(() => ({
   failWith: null as null | { message: string; code?: string },
+  rpcCalls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
 }));
 
 vi.mock('../lib/supabase', () => ({
@@ -18,6 +19,10 @@ vi.mock('../lib/supabase', () => ({
         eq: () => Promise.resolve({ error: dbState.failWith }),
       }),
     }),
+    rpc: (fn: string, args: Record<string, unknown>) => {
+      dbState.rpcCalls.push({ fn, args });
+      return Promise.resolve({ data: null, error: dbState.failWith });
+    },
   },
   supabaseUrl: 'https://example.supabase.co',
   supabaseAnonKey: 'anon-key',
@@ -78,6 +83,7 @@ describe('nav store', () => {
 
     setActivePinia(createPinia());
     dbState.failWith = null;
+    dbState.rpcCalls = [];
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const auth = useAuthStore();
@@ -93,6 +99,22 @@ describe('nav store', () => {
 
     expect(orderOf(nav.websites)).toEqual(['c', 'a', 'b']);
     expect(nav.websites.find((w) => w.id === 'c')?.order_index).toBe(0);
+  });
+
+  it('只把 order_index 真正变化的行交给一次 RPC，避免整张列表逐条 PATCH', async () => {
+    const nav = useNavStore();
+    nav.websites = [site('a', 0), site('b', 1), site('c', 2), site('d', 3)];
+
+    // c 从第 3 位挪到第 2 位：只有 b、c 的 order_index 变了
+    await nav.reorderWebsites(null, ['a', 'c', 'b', 'd']);
+
+    expect(orderOf(nav.websites)).toEqual(['a', 'c', 'b', 'd']);
+    expect(dbState.rpcCalls).toHaveLength(1);
+    expect(dbState.rpcCalls[0]?.fn).toBe('reorder_websites');
+    expect(dbState.rpcCalls[0]?.args.p_items).toEqual([
+      { id: 'c', order_index: 1 },
+      { id: 'b', order_index: 2 },
+    ]);
   });
 
   it('云端写入失败时回滚内存顺序并抛出可读错误（不再假成功）', async () => {

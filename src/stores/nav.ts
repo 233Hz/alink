@@ -480,20 +480,14 @@ export const useNavStore = defineStore('nav', () => {
       throw new Error('登录已失效，请重新登录后再试');
     }
 
-    const errors = await Promise.all(
-      catsToUpdate.map(async (c) => {
-        const { error } = await supabase
-          .from('categories')
-          .update({ order_index: c.order_index })
-          .eq('id', c.id);
-        return error;
-      })
-    );
+    // 一个 RPC 写完整批，避免为每个分类各发一条 PATCH
+    const { error } = await supabase.rpc('reorder_categories', {
+      p_items: catsToUpdate.map((c) => ({ id: c.id, order_index: c.order_index })),
+    });
 
-    const failed = errors.filter((err): err is NonNullable<typeof err> => !!err);
-    if (failed.length > 0) {
-      console.error('批量更新分类顺序失败：', failed);
-      handleDbError(failed[0]);
+    if (error) {
+      console.error('批量更新分类顺序失败：', error);
+      handleDbError(error);
     }
     persistCache();
   }
@@ -505,10 +499,16 @@ export const useNavStore = defineStore('nav', () => {
     orderedIds.forEach((id, newIndex) => {
       const cat = categories.value.find(c => c.id === id);
       if (!cat) return;
+      // 只收集 order_index 真正变化的行；一次拖拽通常只影响中间一段，
+      // 不必为整张列表的每一项都发一条 PATCH。
+      if (cat.order_index === newIndex) return;
       if (!previousOrder.has(id)) previousOrder.set(id, cat.order_index);
       cat.order_index = newIndex;
       updated.push(cat);
     });
+
+    // 下标本来就一致时没有写入的必要
+    if (updated.length === 0) return;
 
     try {
       await saveBatchCategoriesOrder(updated);
@@ -620,20 +620,14 @@ export const useNavStore = defineStore('nav', () => {
       throw new Error('登录已失效，请重新登录后再试');
     }
 
-    const errors = await Promise.all(
-      sitesToUpdate.map(async (w) => {
-        const { error } = await supabase
-          .from('websites')
-          .update({ order_index: w.order_index })
-          .eq('id', w.id);
-        return error;
-      })
-    );
+    // 一个 RPC 写完整批，避免为每个网址各发一条 PATCH
+    const { error } = await supabase.rpc('reorder_websites', {
+      p_items: sitesToUpdate.map((w) => ({ id: w.id, order_index: w.order_index })),
+    });
 
-    const failed = errors.filter((err): err is NonNullable<typeof err> => !!err);
-    if (failed.length > 0) {
-      console.error('批量更新网址顺序失败：', failed);
-      handleDbError(failed[0]);
+    if (error) {
+      console.error('批量更新网址顺序失败：', error);
+      handleDbError(error);
     }
     persistCache();
   }
@@ -645,10 +639,14 @@ export const useNavStore = defineStore('nav', () => {
     orderedIds.forEach((id, newIndex) => {
       const site = websites.value.find(w => w.id === id);
       if (!site) return;
+      // 同 reorderCategories：只为真正变了位置的行发请求
+      if (site.order_index === newIndex) return;
       if (!previousOrder.has(id)) previousOrder.set(id, site.order_index);
       site.order_index = newIndex;
       updated.push(site);
     });
+
+    if (updated.length === 0) return;
 
     try {
       await saveBatchWebsitesOrder(updated);
